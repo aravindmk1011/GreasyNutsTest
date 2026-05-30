@@ -266,7 +266,7 @@ class TestUpdateWorkOrder:
             headers=auth_headers,
         )
         assert resp.status_code == 200
-        assert resp.json()["data"]["mileage_at_service"] == 31500
+        assert int(resp.json()["data"]["mileage_at_service"]) == 31500
 
     def test_update_nonexistent_work_order(self, base_url, auth_headers):
         resp = requests.put(

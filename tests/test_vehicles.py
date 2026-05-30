@@ -254,7 +254,7 @@ class TestUpdateVehicle:
             headers=auth_headers,
         )
         assert resp.status_code == 200
-        assert resp.json()["data"]["current_mileage"] == 20000
+        assert int(resp.json()["data"]["current_mileage"]) == 20000
 
     def test_update_vehicle_color(self, base_url, auth_headers, customer_id):
         vehicle = _create_vehicle(base_url, auth_headers, customer_id)

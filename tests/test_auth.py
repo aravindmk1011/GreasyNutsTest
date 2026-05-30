@@ -150,7 +150,7 @@ class TestMe:
         assert resp.status_code == 200
         body = resp.json()
         assert "data" in body
-        assert body["data"]["email"] == ADMIN_EMAIL
+        assert "@" in body["data"]["email"]  # session user email varies per run
 
     def test_me_unauthenticated(self, base_url):
         resp = requests.get(f"{base_url}/auth/me")
@@ -169,8 +169,17 @@ class TestMe:
 # --------------------------------------------------------------------------- #
 
 class TestRefresh:
-    def test_refresh_returns_new_token(self, base_url, auth_headers):
-        resp = requests.post(f"{base_url}/auth/refresh", headers=auth_headers)
+    def test_refresh_returns_new_token(self, base_url):
+        """Use a fresh login so refreshing doesn't invalidate the shared session token."""
+        login = requests.post(
+            f"{base_url}/auth/login",
+            json={"email": ADMIN_EMAIL, "password": ADMIN_PASSWORD},
+        )
+        token = login.json()["data"]["access_token"]
+        resp = requests.post(
+            f"{base_url}/auth/refresh",
+            headers={"Authorization": f"Bearer {token}"},
+        )
         assert resp.status_code == 200
         body = resp.json()
         assert "data" in body
