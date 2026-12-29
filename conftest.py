@@ -11,15 +11,28 @@ Note on token isolation:
   token, which would also blacklist the session token if they're identical.
   To avoid this, the session fixture registers a dedicated throwaway test user
   and uses their token for all tests. This user is unique per test run via uuid.
+
+Note on registration:
+  POST /api/auth/register requires a signed-in caller (anonymous registration
+  is rejected with 401, and only admins may create admin users). The session
+  fixture therefore logs in as the seeded admin first and registers the
+  session user with that admin's token.
+
+Configuration (environment overrides):
+  BASE_URL / API_URL  — API base, default http://127.0.0.1:5000/api
+  ADMIN_EMAIL         — seeded admin, default admin@smartexpress.com
+                        (the admin created by backend scripts/seed_data.py)
+  ADMIN_PASSWORD      — default Admin123!
 """
 
+import os
 import uuid
 import pytest
 import requests
 
-BASE_URL = "http://127.0.0.1:5000/api"
-ADMIN_EMAIL = "admin@greasynuts.com"
-ADMIN_PASSWORD = "Admin123!"
+BASE_URL = os.getenv("BASE_URL") or os.getenv("API_URL") or "http://127.0.0.1:5000/api"
+ADMIN_EMAIL = os.getenv("ADMIN_EMAIL", "admin@smartexpress.com")
+ADMIN_PASSWORD = os.getenv("ADMIN_PASSWORD", "Admin123!")
 
 # --------------------------------------------------------------------------- #
 # Connectivity guard                                                           #
@@ -53,12 +66,24 @@ def api_available() -> bool:
 @pytest.fixture(scope="session")
 def auth_token(api_available) -> str:
     """
-    Register a fresh admin-role test user unique to this session, log in,
-    and return their JWT. Using a unique user guarantees the token is never
-    identical to one blacklisted by test_auth.py::TestLogout.
+    Log in as the seeded admin, use that token to register a fresh admin-role
+    test user unique to this session, log in as that user and return their
+    JWT. Using a unique user guarantees the token is never identical to one
+    blacklisted by test_auth.py::TestLogout.
     """
     if not api_available:
         pytest.skip("API is not running — skipping all integration tests")
+
+    # Registration requires an authenticated admin caller
+    admin_login = requests.post(
+        f"{BASE_URL}/auth/login",
+        json={"email": ADMIN_EMAIL, "password": ADMIN_PASSWORD},
+        timeout=10,
+    )
+    assert admin_login.status_code == 200, (
+        f"Seeded admin login failed ({ADMIN_EMAIL}): {admin_login.text}"
+    )
+    admin_token = admin_login.json()["data"]["access_token"]
 
     # Register a unique session user
     session_id = uuid.uuid4().hex[:8]
@@ -74,6 +99,7 @@ def auth_token(api_available) -> str:
             "last_name": "Tester",
             "role": "admin",
         },
+        headers={"Authorization": f"Bearer {admin_token}"},
         timeout=10,
     )
     assert reg.status_code == 201, f"Session user registration failed: {reg.text}"
