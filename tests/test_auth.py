@@ -12,12 +12,9 @@ Covers:
 import uuid
 import pytest
 import requests
-from conftest import skip_if_api_down
+from conftest import ADMIN_EMAIL, ADMIN_PASSWORD, skip_if_api_down
 
 pytestmark = [pytest.mark.integration, skip_if_api_down]
-
-ADMIN_EMAIL = "admin@greasynuts.com"
-ADMIN_PASSWORD = "Admin123!"
 
 
 # --------------------------------------------------------------------------- #
@@ -81,7 +78,9 @@ class TestLogin:
 # --------------------------------------------------------------------------- #
 
 class TestRegister:
-    def test_register_new_user(self, base_url):
+    """Registration requires a signed-in caller; admins may create any role."""
+
+    def test_register_new_user(self, base_url, auth_headers):
         email = _unique_email()
         payload = {
             "email": email,
@@ -91,14 +90,49 @@ class TestRegister:
             "role": "customer",
             "phone": "+12025550123",
         }
-        resp = requests.post(f"{base_url}/auth/register", json=payload)
+        resp = requests.post(f"{base_url}/auth/register", json=payload, headers=auth_headers)
         assert resp.status_code == 201
         body = resp.json()
         assert "data" in body
         assert body["data"]["email"] == email
         assert "user_id" in body["data"]
 
-    def test_register_duplicate_email(self, base_url):
+    def test_register_admin_by_admin(self, base_url, auth_headers):
+        email = _unique_email()
+        payload = {
+            "email": email,
+            "password": "TestPass1!",
+            "first_name": "Second",
+            "last_name": "Admin",
+            "role": "admin",
+        }
+        resp = requests.post(f"{base_url}/auth/register", json=payload, headers=auth_headers)
+        assert resp.status_code == 201
+        assert resp.json()["data"]["role"] == "admin"
+
+    def test_register_anonymous_rejected(self, base_url):
+        payload = {
+            "email": _unique_email(),
+            "password": "TestPass1!",
+            "first_name": "Anon",
+            "last_name": "User",
+            "role": "technician",
+        }
+        resp = requests.post(f"{base_url}/auth/register", json=payload)
+        assert resp.status_code == 401
+
+    def test_register_anonymous_admin_rejected(self, base_url):
+        payload = {
+            "email": _unique_email(),
+            "password": "TestPass1!",
+            "first_name": "Anon",
+            "last_name": "Admin",
+            "role": "admin",
+        }
+        resp = requests.post(f"{base_url}/auth/register", json=payload)
+        assert resp.status_code == 401
+
+    def test_register_duplicate_email(self, base_url, auth_headers):
         """Registering with the admin email (already exists) → 409."""
         payload = {
             "email": ADMIN_EMAIL,
@@ -107,10 +141,10 @@ class TestRegister:
             "last_name": "User",
             "role": "customer",
         }
-        resp = requests.post(f"{base_url}/auth/register", json=payload)
+        resp = requests.post(f"{base_url}/auth/register", json=payload, headers=auth_headers)
         assert resp.status_code == 409
 
-    def test_register_weak_password(self, base_url):
+    def test_register_weak_password(self, base_url, auth_headers):
         payload = {
             "email": _unique_email(),
             "password": "weak",
@@ -118,10 +152,10 @@ class TestRegister:
             "last_name": "Pass",
             "role": "customer",
         }
-        resp = requests.post(f"{base_url}/auth/register", json=payload)
+        resp = requests.post(f"{base_url}/auth/register", json=payload, headers=auth_headers)
         assert resp.status_code in (400, 422)
 
-    def test_register_invalid_role(self, base_url):
+    def test_register_invalid_role(self, base_url, auth_headers):
         payload = {
             "email": _unique_email(),
             "password": "TestPass1!",
@@ -129,13 +163,14 @@ class TestRegister:
             "last_name": "Role",
             "role": "superuser",
         }
-        resp = requests.post(f"{base_url}/auth/register", json=payload)
+        resp = requests.post(f"{base_url}/auth/register", json=payload, headers=auth_headers)
         assert resp.status_code in (400, 422)
 
-    def test_register_missing_required_fields(self, base_url):
+    def test_register_missing_required_fields(self, base_url, auth_headers):
         resp = requests.post(
             f"{base_url}/auth/register",
             json={"email": _unique_email()},
+            headers=auth_headers,
         )
         assert resp.status_code in (400, 422)
 
